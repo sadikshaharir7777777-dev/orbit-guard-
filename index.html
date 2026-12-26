@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ORBIT GUARD | Command Center</title>
+<meta name="claude:search" content="A student prototype of a space debris alert dashboard. Drag a moving Earth, satellite and debris view, enter close-approach values, and see the risk level, next checks and timeline. Dark space theme.">
+<style>
+:root{color-scheme:dark;--bg:#081120;--panel:#101c31;--line:#263a59;--text:#eaf2fc;--mute:#9bb0cc;--cyan:#6bdcf2;--amber:#ffc064;--red:#ff6f81;--green:#5bdca6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:18px 14px 40px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{margin:0;font-size:26px}h2{margin:0 0 10px;font-size:16px}p{margin:0}.mute{color:var(--mute);font-size:13px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{width:100%;height:340px;display:block;touch-action:none;cursor:grab;border-radius:10px;background:#050b17}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+button{font:inherit;background:#1a3352;color:var(--text);border:1px solid #3a5b82;border-radius:8px;padding:8px 14px;cursor:pointer}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;justify-content:flex-end}
+input{width:100%;font:inherit;background:#07111f;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;margin-top:3px}
+input[aria-invalid=true]{border-color:var(--red)}input[type=range]{width:120px;padding:0}
+#status{font-size:26px;font-weight:800}
+.gauge{height:10px;border-radius:9px;position:relative;margin:14px 0 4px;background:linear-gradient(90deg,var(--green) 0 40%,var(--amber) 40% 60%,var(--red) 60%)}
+#mark{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;background:#fff;border-radius:2px}
+li{margin:6px 0}ol,ul{padding-left:20px;margin:0}
+@media(min-width:800px){main{grid-template-columns:1.2fr 1fr}header,.wide{grid-column:1/-1}}
+</style></head><body><main>
+<header><h1>Orbit Guard</h1><p class="mute">Space debris alert system. Educational prototype, BSCF National Astronomy Camp, Secondary Group.</p></header>
+<section><h2>Orbital view</h2>
+<canvas id="cv" aria-label="Animated Earth, satellite and debris. Drag to move."></canvas>
+<div class="row"><button id="play">Pause</button><button id="home">Reset view</button><label>Speed<input id="speed" type="range" min="0" max="3" step=".1" value="1"></label></div>
+<p class="mute">Drag space to turn the view. Drag the satellite or debris along its orbit. Illustration only, not to scale.</p></section>
+<section aria-live="polite"><h2>Risk summary</h2><div id="status"></div><p id="why"></p>
+<div class="gauge"><div id="mark"></div></div><p class="mute">Log scale. High risk is above 1 in 10,000.</p>
+<h2 style="margin-top:14px">Next checks</h2><ol id="checks"></ol></section>
+<section><h2>Alert inputs</h2><div class="fields" id="fields"></div><div class="row"><button id="sample">Reset sample case</button></div></section>
+<section><h2>Mission timeline</h2><ul id="time"></ul></section>
+<p class="mute wide">This prototype applies simple comparison rules to the values you enter. It does not calculate trajectories or command satellites.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const F=[["sat","Protected satellite","Meghna-Sat 1"],["deb","Debris object","SL-16 DEB"],["pc","Collision probability (0 to 1)",.00085],["miss","Miss distance (m)",420],["unc","Position uncertainty (m)",650],["tca","Closest approach (hours)",26],["radar","Next radar update (hours)",5],["burn","Burn upload deadline (hours)",14],["pass","Mission pass (hours)",18],["fuel","Fuel remaining (%)",18]];
+F.forEach(([id,name,v])=>{const l=document.createElement("label");l.textContent=name;const i=document.createElement("input");i.id=id;i.value=v;if(typeof v=="number"){i.type="number";i.step="any";i.min=0}i.oninput=analyze;l.append(i);$("fields").append(l)});
+function show(el,items){$(el).replaceChildren(...items.map(t=>{const li=document.createElement("li");li.textContent=t;return li}))}
+function analyze(){
+ const v={};let ok=true;
+ F.forEach(([id,,d])=>{const i=$(id);if(typeof d!="number")return;const n=Number(i.value),bad=i.value.trim()===""||!(n>=0&&n<=(id=="pc"?1:id=="fuel"?100:1e9));i.setAttribute("aria-invalid",bad);if(bad)ok=false;v[id]=n});
+ const st=$("status");$("mark").hidden=!ok;
+ if(!ok){st.textContent="Check inputs";st.style.color="var(--red)";$("why").textContent="Fill every red box with a valid number. Probability is 0 to 1; fuel is 0 to 100.";show("checks",[]);show("time",[]);return}
+ const high=v.pc>1e-4,mid=v.pc>1e-5,late=v.radar>=Math.min(v.burn,v.tca);
+ st.textContent=high?"High risk":mid?"Elevated, review":"Lower indicated risk";st.style.color=high?"var(--red)":mid?"var(--amber)":"var(--green)";
+ $("why").textContent=(v.pc?"About 1 in "+Math.round(1/v.pc).toLocaleString()+". ":"Probability entered as zero. ")+(v.unc>=v.miss?"Uncertainty is at least as large as the miss distance, so the paths may overlap.":"Uncertainty is smaller than the miss distance, which alone does not prove safety.");
+ $("mark").style.left=Math.min(99,Math.max(1,(Math.log10(v.pc||1e-7)+7)*20))+"%";
+ show("checks",[late?"Radar update is too late. Escalate to mission operators now.":"Review the radar update due in "+v.radar+" hours.",high?"Reassess with qualified operators before the upload deadline.":"Keep monitoring and reassess if the data changes.","Weigh "+v.fuel+"% fuel and the mission pass, then record the decision."]);
+ show("time",[["Radar update",v.radar],["Burn upload deadline",v.burn],["Mission pass",v.pass],["Closest approach",v.tca]].sort((a,b)=>a[1]-b[1]).map(e=>e[0]+": in "+e[1]+" hours"));
+}
+$("sample").onclick=()=>{F.forEach(([id,,v])=>$(id).value=v);analyze()};
+
+const cv=$("cv"),g=cv.getContext("2d");
+let W,H,yaw=.4,pitch=.35,spin=0,playing=!matchMedia("(prefers-reduced-motion:reduce)").matches,drag=null,last=0;
+const objs=[{id:"sat",r:1.55,tilt:.35,a:.5,w:.45},{id:"deb",r:1.8,tilt:-.75,a:2.6,w:-.33}];
+const land=[];for(let i=0;i<2600;i++){const y=1-2*(i+.5)/2600,t=i*2.39996,s=Math.sqrt(1-y*y),p=[s*Math.cos(t),y,s*Math.sin(t)];if(Math.sin(3.1*p[0]+1)+Math.sin(4.3*p[1]+2)+Math.sin(3.7*p[2])+Math.sin(7*p[0]*p[2])>.9)land.push(p)}
+const R=()=>Math.min(W,H*1.15)*.24;
+function proj([x,y,z]){const c=Math.cos(yaw),s=Math.sin(yaw),x1=x*c+z*s,z1=z*c-x*s,cp=Math.cos(pitch),sp=Math.sin(pitch),y1=y*cp-z1*sp,z2=y*sp+z1*cp;return[W/2+x1*R(),H/2-y1*R(),z2]}
+const orbit=(o,a)=>proj([o.r*Math.cos(a),o.r*Math.sin(a)*Math.sin(o.tilt),o.r*Math.sin(a)*Math.cos(o.tilt)]);
+const behind=p=>p[2]<0&&Math.hypot(p[0]-W/2,p[1]-H/2)<R();
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function draw(){
+ const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;if(cv.width!=Math.round(W*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ for(let i=0;i<70;i++)dot(i*137.5%W,i*89.3%H,i%9?.6:1.2,"#8fa9cc");
+ const e=g.createRadialGradient(W/2-R()*.35,H/2-R()*.4,2,W/2,H/2,R());e.addColorStop(0,"#4fb4dd");e.addColorStop(1,"#0c2b56");dot(W/2,H/2,R(),e);
+ const c=Math.cos(spin),s=Math.sin(spin);
+ land.forEach(([x,y,z])=>{const p=proj([x*c+z*s,y,z*c-x*s]);if(p[2]>0)dot(p[0],p[1],R()/38,`rgba(105,215,160,${.35+.6*p[2]})`)});
+ objs.forEach(o=>{const col=o.id=="sat"?"#6bdcf2":"#ffc064";
+  for(let i=0;i<120;i++){const p=orbit(o,i/120*6.283);if(!behind(p))dot(p[0],p[1],1,col+"88")}
+  const p=orbit(o,o.a);o.p=p;g.globalAlpha=behind(p)?.3:1;
+  if(o.id=="sat"){g.fillStyle="#3f86d8";g.fillRect(p[0]-19,p[1]-5,13,10);g.fillRect(p[0]+6,p[1]-5,13,10);g.fillStyle="#fff";g.fillRect(p[0]-5,p[1]-7,10,14)}
+  else{g.fillStyle=col;g.beginPath();[[-8,-4],[1,-9],[9,0],[3,8],[-6,5]].forEach(([x,y])=>g.lineTo(p[0]+x,p[1]+y));g.fill();for(let i=1;i<6;i++){const q=orbit(o,o.a-Math.sign(o.w)*i*.06);dot(q[0],q[1],3.5-i*.5,col)}}
+  g.fillStyle="#eaf2fc";g.font="12px system-ui";g.textAlign="center";g.fillText($(o.id).value,p[0],p[1]-15);g.globalAlpha=1});
+}
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(playing){const k=dt*$("speed").value;spin+=k*.25;objs.forEach(o=>{if(o!==drag?.o)o.a+=o.w*k})}draw();requestAnimationFrame(loop)}
+const at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+cv.onpointerdown=e=>{const[x,y]=at(e);drag={x,y,o:objs.find(o=>o.p&&Math.hypot(o.p[0]-x,o.p[1]-y)<28)};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;const[x,y]=at(e),o=drag.o;
+ if(o){let best=1e9;for(let i=0;i<360;i++){const a=i/360*6.283,p=orbit(o,a),m=Math.hypot(p[0]-x,p[1]-y);if(m<best){best=m;o.a=a}}}
+ else{yaw+=(x-drag.x)*.01;pitch=Math.max(-1.3,Math.min(1.3,pitch+(y-drag.y)*.01))}drag.x=x;drag.y=y};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+const label=()=>$("play").textContent=playing?"Pause":"Play";
+$("play").onclick=()=>{playing=!playing;label()};$("home").onclick=()=>{yaw=.4;pitch=.35};
+label();analyze();requestAnimationFrame(loop);
+</script></body></html>
