@@ -1,0 +1,111 @@
+# SafeOrbit - a learning tool for Meghna-Sat 1 close-approach alerts
+# Simulation only. Not for real satellite control.
+import tkinter as tk
+
+LIMIT = 0.0001  # reference line: 1 in 10,000
+
+# name shown on screen, value from case CDM-2026-884
+FIELDS = [
+    ("Miss distance (m)", "420"),
+    ("Position uncertainty (m)", "650"),
+    ("Collision probability (Pc)", "0.00085"),
+    ("Hours to closest approach", "26"),
+    ("Hours to new radar data", "5"),
+    ("Hours to burn deadline", "14"),
+    ("Fuel left (%)", "18"),
+    ("Hours to flood-mapping pass", "18"),
+]
+
+
+def decide(pc, radar, deadline):
+    """The main rule of the tool."""
+    if pc < LIMIT:
+        return "MONITOR ONLY"
+    if radar < deadline:
+        return "PREP & WAIT FOR FRESH RADAR"
+    return "IMMEDIATE AVOIDANCE BURN (simulation)"
+
+
+def explain(miss, unc, pc, tca, radar, deadline, fuel, mission):
+    """Make the reasons and next checks as text."""
+    lines = ["WHY"]
+    if pc >= LIMIT:
+        lines.append("- Risk is high: Pc is 1 in 10,000 or more.")
+    else:
+        lines.append("- Risk is low: Pc is below 1 in 10,000.")
+    if unc > miss:
+        lines.append("- Uncertainty is bigger than miss distance, so we are not sure.")
+    else:
+        lines.append("- Miss distance is bigger than the uncertainty.")
+    if radar < deadline:
+        lines.append(f"- New radar comes {deadline - radar:g} hours before the deadline.")
+    else:
+        lines.append("- New radar will NOT come before the deadline.")
+
+    lines.append("")
+    lines.append("NEXT CHECKS")
+    lines.append(f"- Closest approach is in {tca:g} hours.")
+    lines.append("- Check the new Pc when fresh data arrives.")
+    lines.append(f"- Fuel left is {fuel:g}%. Check that it is enough for a burn.")
+    if mission < tca:
+        lines.append("- A burn may affect the flood-mapping pass.")
+    return "\n".join(lines)
+
+
+def show_result():
+    try:
+        values = [float(box.get()) for box in boxes]
+    except ValueError:
+        result.config(text="Please type numbers only", bg="gray")
+        reasons.config(text="")
+        return
+
+    miss, unc, pc, tca, radar, deadline, fuel, mission = values
+    if min(values) < 0 or pc > 1 or fuel > 100:
+        result.config(text="Please check your numbers", bg="gray")
+        reasons.config(text="Pc must be 0 to 1, fuel 0 to 100, nothing negative.")
+        return
+
+    answer = decide(pc, radar, deadline)
+    if answer.startswith("MONITOR"):
+        colour = "green"
+    elif answer.startswith("PREP"):
+        colour = "darkorange3"
+    else:
+        colour = "firebrick"
+    result.config(text=answer, bg=colour)
+    reasons.config(text=explain(*values))
+
+
+def load_case():
+    for box, (name, value) in zip(boxes, FIELDS):
+        box.delete(0, tk.END)
+        box.insert(0, value)
+    show_result()
+
+
+window = tk.Tk()
+window.title("SafeOrbit - Meghna-Sat 1")
+
+tk.Label(window, text="SafeOrbit", font=("Arial", 20, "bold")).grid(row=0, column=0, columnspan=2, pady=8)
+
+boxes = []
+for row, (name, value) in enumerate(FIELDS, start=1):
+    tk.Label(window, text=name).grid(row=row, column=0, sticky="w", padx=12)
+    box = tk.Entry(window, width=14)
+    box.grid(row=row, column=1, padx=12, pady=2)
+    boxes.append(box)
+
+tk.Button(window, text="Check risk", command=show_result).grid(row=9, column=0, pady=8)
+tk.Button(window, text="Reset to case", command=load_case).grid(row=9, column=1, pady=8)
+
+result = tk.Label(window, text="", fg="white", font=("Arial", 13, "bold"), width=40, pady=10)
+result.grid(row=10, column=0, columnspan=2, padx=12)
+
+reasons = tk.Label(window, text="", justify="left", anchor="w", wraplength=420)
+reasons.grid(row=11, column=0, columnspan=2, sticky="w", padx=12, pady=8)
+
+tk.Label(window, text="Learning simulation only. No live data.", fg="gray").grid(row=12, column=0, columnspan=2, pady=4)
+
+load_case()
+window.mainloop()
